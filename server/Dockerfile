@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 # Cài đặt Chromium, fonts tiếng Nhật/Á Đông và dumb-init để quản lý tiến trình Chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \

@@ -14,9 +14,11 @@ services:
       - PORT=8080
       - NODE_ENV=production
       - PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/firebase-service-account.json
+      - FIREBASE_DATABASE_URL=https://tokyo-event-crawl-default-rtdb.asia-southeast1.firebasedatabase.app/
     volumes:
-      # Mount lưu trữ dữ liệu local khi test
-      - ./server/data:/app/data
+      # Mount Firebase service account key dạng read-only khi test Docker local
+      - ./server/firebase-service-account.json:/app/firebase-service-account.json:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
       interval: 20s

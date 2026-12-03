@@ -10,3 +10,5 @@ yarn-debug.log*
 pnpm-debug.log*
 .env
 *.local
+**/firebase-service-account.json
+**/*-firebase-adminsdk-*.json

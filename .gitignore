@@ -34,4 +34,6 @@ pnpm-debug.log*
 .env
 *.env.local
 .env.*.local
+**/firebase-service-account.json
+**/*-firebase-adminsdk-*.json
 github-ruleset.json
