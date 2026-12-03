@@ -11,3 +11,4 @@ npm-debug.log*
 # Environment
 .env
 *.env.local
+firebase-service-account.json
