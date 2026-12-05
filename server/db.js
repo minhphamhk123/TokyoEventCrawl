@@ -185,9 +185,24 @@ class RealtimeCollection {
     await this.ref.update(multiDelete);
     return matched.length;
   }
+
+  async deleteByIds(ids = []) {
+    if (!Array.isArray(ids) || ids.length === 0) return 0;
+    const multiDelete = {};
+    for (const id of ids) {
+      if (id !== undefined && id !== null && String(id) !== '') {
+        multiDelete[String(id)] = null;
+      }
+    }
+    const keys = Object.keys(multiDelete);
+    if (keys.length === 0) return 0;
+    await this.ref.update(multiDelete);
+    return keys.length;
+  }
 }
 
 export const db = {
-  settings: new RealtimeCollection('settings'),
-  events: new RealtimeCollection('events', { statusTags: [] })
+  settings: new RealtimeCollection('settings', { contentType: 'post' }),
+  posts: new RealtimeCollection('posts', { statusTags: [] }),
+  events: new RealtimeCollection('events', { statusTags: [], startDate: '', endDate: '' })
 };

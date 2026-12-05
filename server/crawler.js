@@ -1,6 +1,12 @@
 import puppeteer from 'puppeteer';
 import * as cheerio from 'cheerio';
 import { db } from './db.js';
+import {
+  isDuplicateItem,
+  isEventExpired,
+  parseDateRange,
+  parseSingleDate
+} from './utils.js';
 
 function buildSelector(value, type) {
   if (!value || value.trim() === '') return '';
@@ -8,7 +14,7 @@ function buildSelector(value, type) {
   switch (type) {
     case 'class': {
       const classes = trimmed.split(/\s+/).filter(Boolean);
-      return classes.map(c => c.startsWith('.') ? c : '.' + c).join('');
+      return classes.map((c) => (c.startsWith('.') ? c : '.' + c)).join('');
     }
     case 'id':
       return trimmed.startsWith('#') ? trimmed : '#' + trimmed;
@@ -55,9 +61,80 @@ function getImageUrl(imgEl) {
   return imgEl.attr('src') || '';
 }
 
+function extractDateText(el) {
+  if (!el || el.length === 0) return '';
+  const text = el.text().trim();
+  if (text) return text;
+  const dtAttr = el.attr('datetime') || el.find('time').first().attr('datetime') || '';
+  return dtAttr.trim();
+}
+
+function extractEventDates(item, resolvedStartDateSelector, resolvedEndDateSelector) {
+  let startRaw = '';
+  let endRaw = '';
+
+  if (resolvedStartDateSelector) {
+    const startEl = item.find(resolvedStartDateSelector).first();
+    startRaw = extractDateText(startEl);
+  }
+
+  if (resolvedEndDateSelector) {
+    const endEl = item.find(resolvedEndDateSelector).first();
+    endRaw = extractDateText(endEl);
+  }
+
+  // Fallback date detection if neither selector yielded anything
+  if (!startRaw && !endRaw) {
+    const dateSelectors = [
+      'time',
+      '.date',
+      '.event-date',
+      '.period',
+      '.schedule',
+      '[class*="date"]',
+      '[class*="period"]',
+      '[class*="schedule"]'
+    ];
+    for (const sel of dateSelectors) {
+      try {
+        const el = item.find(sel).first();
+        if (el.length) {
+          const candidate = extractDateText(el);
+          if (candidate) {
+            endRaw = candidate;
+            break;
+          }
+        }
+      } catch {}
+    }
+  }
+
+  // If separate start & end selectors were both provided and found
+  if (startRaw && endRaw) {
+    const startDate = parseSingleDate(startRaw);
+    const endParsed = parseDateRange(endRaw);
+    const endDate = endParsed.endDate || parseSingleDate(endRaw);
+    return {
+      startDate: startDate && startDate !== endDate ? startDate : '',
+      endDate,
+      rawDate: `${startRaw} - ${endRaw}`
+    };
+  }
+
+  // Single selector (often contains either a single date or a full date range like "Dec 5 - Dec 20, 2026")
+  const combinedRaw = endRaw || startRaw;
+  const parsed = parseDateRange(combinedRaw);
+  return {
+    startDate: parsed.startDate,
+    endDate: parsed.endDate,
+    rawDate: combinedRaw
+  };
+}
+
 export async function runCrawlForSetting(setting, isPreview = false) {
   const {
     url,
+    contentType: rawContentType,
     itemSelector,
     itemSelectorType,
     titleSelector,
@@ -66,10 +143,16 @@ export async function runCrawlForSetting(setting, isPreview = false) {
     imageSelectorType,
     descriptionSelector,
     descriptionSelectorType,
+    startDateSelector,
+    startDateSelectorType,
+    endDateSelector,
+    endDateSelectorType,
     autoScroll = true,
     maxScrollHeight = 5000,
     waitAfterScroll = 2000
   } = setting;
+
+  const contentType = rawContentType === 'event' ? 'event' : 'post';
 
   if (!url) {
     throw new Error('URL is required for crawling.');
@@ -79,14 +162,15 @@ export async function runCrawlForSetting(setting, isPreview = false) {
   const resolvedTitleSelector = buildSelector(titleSelector, titleSelectorType);
   const resolvedImageSelector = buildSelector(imageSelector, imageSelectorType);
   const resolvedDescriptionSelector = buildSelector(descriptionSelector, descriptionSelectorType);
+  const resolvedStartDateSelector = buildSelector(startDateSelector, startDateSelectorType);
+  const resolvedEndDateSelector = buildSelector(endDateSelector, endDateSelectorType);
 
   console.log(`\n=================== [Puppeteer Crawl] ===================`);
-  console.log(`URL: ${url} (Preview mode: ${isPreview})`);
-  
+  console.log(`URL: ${url} (Type: ${contentType}, Preview: ${isPreview})`);
+
   let html = '';
   let browser;
   try {
-    // Launch settings to prevent command prompt / GUI popups on Windows
     browser = await puppeteer.launch({
       headless: true,
       executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
@@ -101,16 +185,17 @@ export async function runCrawlForSetting(setting, isPreview = false) {
         '--single-process'
       ]
     });
-    
+
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
-    
+    await page.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    );
+
     console.log(`[Crawl Log] Navigating to: ${url}`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
 
-    // Scroll to bottom (only when not in preview mode)
     if (autoScroll && !isPreview) {
       console.log(`[Crawl Log] Auto-scrolling up to ${maxScrollHeight}px...`);
       await page.evaluate(async (maxHt) => {
@@ -132,10 +217,9 @@ export async function runCrawlForSetting(setting, isPreview = false) {
       console.log(`[Crawl Log] Auto-scroll finished.`);
     }
 
-    // Delay for lazy images/components
     if (waitAfterScroll > 0) {
       console.log(`[Crawl Log] Waiting ${waitAfterScroll}ms for lazy items...`);
-      await new Promise(resolve => setTimeout(resolve, waitAfterScroll));
+      await new Promise((resolve) => setTimeout(resolve, waitAfterScroll));
     }
 
     html = await page.content();
@@ -153,7 +237,17 @@ export async function runCrawlForSetting(setting, isPreview = false) {
 
   let finalItemSelector = resolvedItemSelector;
   if (!finalItemSelector || finalItemSelector.trim() === '') {
-    const candidateSelectors = ['.card', 'article', '.item', '.event-card', '.event', '.event-item', 'li', '.post', '.entry'];
+    const candidateSelectors = [
+      '.card',
+      'article',
+      '.item',
+      '.event-card',
+      '.event',
+      '.event-item',
+      'li',
+      '.post',
+      '.entry'
+    ];
     for (const sel of candidateSelectors) {
       if ($(sel).length > 0) {
         finalItemSelector = sel;
@@ -164,21 +258,18 @@ export async function runCrawlForSetting(setting, isPreview = false) {
   }
 
   const matches = $(finalItemSelector);
-  
-  // Preview mode crawls ONLY the first item
   const elementsToParse = isPreview ? matches.slice(0, 1) : matches;
 
-  elementsToParse.each((index, element) => {
+  elementsToParse.each((_, element) => {
     const item = $(element);
 
     // Title
     let title = '';
-    if (resolvedTitleSelector && resolvedTitleSelector.trim() !== '') {
+    if (resolvedTitleSelector) {
       title = item.find(resolvedTitleSelector).first().text().trim();
     }
     if (!title) {
-      const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
-      for (const h of headingTags) {
+      for (const h of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) {
         const text = item.find(h).first().text().trim();
         if (text) {
           title = text;
@@ -187,7 +278,14 @@ export async function runCrawlForSetting(setting, isPreview = false) {
       }
     }
     if (!title) {
-      const titleSelectors = ['.title', '.heading', '.name', '[class*="title"]', '[class*="heading"]', '[class*="name"]'];
+      const titleSelectors = [
+        '.title',
+        '.heading',
+        '.name',
+        '[class*="title"]',
+        '[class*="heading"]',
+        '[class*="name"]'
+      ];
       for (const sel of titleSelectors) {
         try {
           const text = item.find(sel).first().text().trim();
@@ -195,7 +293,7 @@ export async function runCrawlForSetting(setting, isPreview = false) {
             title = text;
             break;
           }
-        } catch (e) {}
+        } catch {}
       }
     }
     if (!title) {
@@ -203,36 +301,18 @@ export async function runCrawlForSetting(setting, isPreview = false) {
       if (linkText) title = linkText;
     }
 
-    // Description
-    let description = '';
-    if (resolvedDescriptionSelector && resolvedDescriptionSelector.trim() !== '') {
-      description = item.find(resolvedDescriptionSelector).first().text().trim();
-    }
-    if (!description) {
-      const pText = item.find('p').first().text().trim();
-      if (pText) description = pText;
-    }
-    if (!description) {
-      const descSelectors = ['.description', '.desc', '.summary', '.text', '.excerpt', '.body', '[class*="desc"]', '[class*="summary"]', '[class*="text"]'];
-      for (const sel of descSelectors) {
-        try {
-          const text = item.find(sel).first().text().trim();
-          if (text && text !== title) {
-            description = text;
-            break;
-          }
-        } catch (e) {}
-      }
-    }
-
     // Image
     let image = '';
-    if (resolvedImageSelector && resolvedImageSelector.trim() !== '') {
+    if (resolvedImageSelector) {
       const imgEl = item.find(resolvedImageSelector).first();
       if (imgEl.is('img')) {
         image = getImageUrl(imgEl);
       } else {
         image = imgEl.attr('src') || imgEl.attr('data-src') || imgEl.attr('data-original') || '';
+        if (!image) {
+          const nestedImg = imgEl.find('img').first();
+          if (nestedImg.length) image = getImageUrl(nestedImg);
+        }
       }
     }
     if (!image) {
@@ -242,7 +322,16 @@ export async function runCrawlForSetting(setting, isPreview = false) {
       }
     }
     if (!image) {
-      const imgSelectors = ['.image', '.img', '.thumb', '.photo', '.picture', '[class*="image"]', '[class*="img"]', '[class*="thumb"]'];
+      const imgSelectors = [
+        '.image',
+        '.img',
+        '.thumb',
+        '.photo',
+        '.picture',
+        '[class*="image"]',
+        '[class*="img"]',
+        '[class*="thumb"]'
+      ];
       for (const sel of imgSelectors) {
         try {
           const el = item.find(sel).first();
@@ -262,15 +351,20 @@ export async function runCrawlForSetting(setting, isPreview = false) {
             }
             if (image) break;
           }
-        } catch (e) {}
+        } catch {}
       }
     }
 
     // Link
     let href = '';
-    const firstLink = item.find('a').first();
-    if (firstLink.length) {
-      href = firstLink.attr('href') || '';
+    if (item.is('a')) {
+      href = item.attr('href') || '';
+    }
+    if (!href) {
+      const firstLink = item.find('a').first();
+      if (firstLink.length) {
+        href = firstLink.attr('href') || '';
+      }
     }
     if (!href) {
       item.find('[href], [data-href]').each((_, el) => {
@@ -279,27 +373,118 @@ export async function runCrawlForSetting(setting, isPreview = false) {
       });
     }
 
-    const resolvedImage = image ? (image.startsWith('http') || image.startsWith('data:') ? image : new URL(image, url).toString()) : '';
-    const resolvedHref = href ? (href.startsWith('http') ? href : new URL(href, url).toString()) : url;
+    let resolvedImage = '';
+    if (image) {
+      try {
+        resolvedImage =
+          image.startsWith('http') || image.startsWith('data:')
+            ? image
+            : new URL(image, url).toString();
+      } catch {
+        resolvedImage = image;
+      }
+    }
 
-    items.push({
-      title: title || 'Untitled event',
-      description: description || 'No description available.',
-      image: resolvedImage,
-      href: resolvedHref
-    });
+    let resolvedHref = url;
+    if (href) {
+      try {
+        resolvedHref = href.startsWith('http') ? href : new URL(href, url).toString();
+      } catch {
+        resolvedHref = url;
+      }
+    }
+
+    if (contentType === 'event') {
+      const { startDate, endDate, rawDate } = extractEventDates(
+        item,
+        resolvedStartDateSelector,
+        resolvedEndDateSelector
+      );
+      items.push({
+        title: title || 'Untitled event',
+        image: resolvedImage,
+        href: resolvedHref,
+        startDate,
+        endDate,
+        rawDate
+      });
+    } else {
+      // Description (for posts)
+      let description = '';
+      if (resolvedDescriptionSelector) {
+        description = item.find(resolvedDescriptionSelector).first().text().trim();
+      }
+      if (!description) {
+        const pText = item.find('p').first().text().trim();
+        if (pText) description = pText;
+      }
+      if (!description) {
+        const descSelectors = [
+          '.description',
+          '.desc',
+          '.summary',
+          '.text',
+          '.excerpt',
+          '.body',
+          '[class*="desc"]',
+          '[class*="summary"]',
+          '[class*="text"]'
+        ];
+        for (const sel of descSelectors) {
+          try {
+            const text = item.find(sel).first().text().trim();
+            if (text && text !== title) {
+              description = text;
+              break;
+            }
+          } catch {}
+        }
+      }
+
+      items.push({
+        title: title || 'Untitled post',
+        description: description || 'No description available.',
+        image: resolvedImage,
+        href: resolvedHref
+      });
+    }
   });
 
-  // Save to DB only if we are NOT in preview mode, and we have a valid setting object
-  if (!isPreview && setting.id) {
-    let savedCount = 0;
-    for (const item of items) {
-      // Check unique key: title or href
-      const existingByHref = await db.events.findOne({ href: item.href });
-      const existingByTitle = await db.events.findOne({ title: item.title });
+  let savedCount = 0;
+  let skippedDuplicates = 0;
+  let skippedExpired = 0;
 
-      if (!existingByHref && !existingByTitle) {
-        await db.events.insert({
+  if (!isPreview && setting.id) {
+    const targetCollection = contentType === 'event' ? db.events : db.posts;
+    const existingItems = await targetCollection.find();
+    const seenItems = [...existingItems];
+
+    for (const item of items) {
+      // For events, skip any event whose endDate has already passed today (Tokyo time)
+      if (contentType === 'event' && isEventExpired(item)) {
+        skippedExpired++;
+        continue;
+      }
+
+      // Deduplicate by normalized title or href across existing DB + current batch
+      if (isDuplicateItem(item, seenItems, { sourceUrl: url })) {
+        skippedDuplicates++;
+        continue;
+      }
+
+      let inserted;
+      if (contentType === 'event') {
+        inserted = await db.events.insert({
+          settingId: setting.id,
+          title: item.title,
+          image: item.image,
+          href: item.href,
+          startDate: item.startDate || '',
+          endDate: item.endDate || '',
+          statusTags: []
+        });
+      } else {
+        inserted = await db.posts.insert({
           settingId: setting.id,
           title: item.title,
           description: item.description,
@@ -307,15 +492,24 @@ export async function runCrawlForSetting(setting, isPreview = false) {
           href: item.href,
           statusTags: []
         });
-        savedCount++;
       }
+
+      seenItems.push(inserted);
+      savedCount++;
     }
 
-    // Update lastCrawled date on the setting
     await db.settings.update({ id: setting.id }, { lastCrawled: new Date().toISOString() });
-    console.log(`[Crawl Done] Saved ${savedCount} new unique events for setting: ${setting.name}`);
+    console.log(
+      `[Crawl Done] Type=${contentType} | Saved: ${savedCount} | Duplicates skipped: ${skippedDuplicates} | Expired skipped: ${skippedExpired} | Setting: ${setting.name}`
+    );
   }
 
   console.log(`=================== [Crawl Finished] ===================\n`);
-  return items;
+  return {
+    items,
+    contentType,
+    savedCount,
+    skippedDuplicates,
+    skippedExpired
+  };
 }

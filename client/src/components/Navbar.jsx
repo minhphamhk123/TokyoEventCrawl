@@ -1,5 +1,3 @@
-import React from 'react'
-
 function Navbar({ activeTab, setActiveTab }) {
   return (
     <nav className="navbar hero-card">
@@ -15,7 +13,7 @@ function Navbar({ activeTab, setActiveTab }) {
           className={`nav-link ${activeTab === 'events' ? 'active' : ''}`}
           onClick={() => setActiveTab('events')}
         >
-          📋 Sự kiện đã lưu
+          📋 Sự kiện & Bài viết
         </button>
         <button
           className={`nav-link ${activeTab === 'settings' ? 'active' : ''}`}
