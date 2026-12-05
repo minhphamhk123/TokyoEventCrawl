@@ -50,16 +50,39 @@ export function isEventExpired(event, today = getTodayDateString()) {
   return event.endDate < today;
 }
 
-export function sortEventsByDate(events = []) {
+export function isEventToday(event, today = getTodayDateString()) {
+  if (!event || !isValidIsoDate(event.endDate)) return false;
+  if (event.endDate < today) return false;
+  if (isValidIsoDate(event.startDate)) {
+    return event.startDate <= today && today <= event.endDate;
+  }
+  return event.endDate === today;
+}
+
+export function sortEventsByDate(events = [], today = getTodayDateString()) {
   return [...events].sort((a, b) => {
-    const aEnd = isValidIsoDate(a.endDate) ? a.endDate : '9999-12-31';
-    const bEnd = isValidIsoDate(b.endDate) ? b.endDate : '9999-12-31';
+    const aHasEnd = isValidIsoDate(a.endDate);
+    const bHasEnd = isValidIsoDate(b.endDate);
+    if (aHasEnd !== bHasEnd) return aHasEnd ? -1 : 1;
+
+    const aToday = isEventToday(a, today);
+    const bToday = isEventToday(b, today);
+    if (aToday !== bToday) return aToday ? -1 : 1;
+
+    const aEnd = aHasEnd ? a.endDate : '9999-12-31';
+    const bEnd = bHasEnd ? b.endDate : '9999-12-31';
+
+    if (aToday && bToday) {
+      if (aEnd !== bEnd) return aEnd.localeCompare(bEnd);
+      return String(a.title || '').localeCompare(String(b.title || ''));
+    }
+
+    // For upcoming events, sort by nearest relevant date (startDate if in future, else endDate)
+    const aNearest = isValidIsoDate(a.startDate) && a.startDate > today ? a.startDate : aEnd;
+    const bNearest = isValidIsoDate(b.startDate) && b.startDate > today ? b.startDate : bEnd;
+    if (aNearest !== bNearest) return aNearest.localeCompare(bNearest);
+
     if (aEnd !== bEnd) return aEnd.localeCompare(bEnd);
-
-    const aStart = isValidIsoDate(a.startDate) ? a.startDate : aEnd;
-    const bStart = isValidIsoDate(b.startDate) ? b.startDate : bEnd;
-    if (aStart !== bStart) return aStart.localeCompare(bStart);
-
     return String(a.title || '').localeCompare(String(b.title || ''));
   });
 }
