@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "migrate": "node migrate-to-firebase.js"
+    "migrate": "node migrate-to-firebase.js",
+    "migrate:split": "node migrate-split-posts-events.js"
   },
   "dependencies": {
     "axios": "^1.7.4",

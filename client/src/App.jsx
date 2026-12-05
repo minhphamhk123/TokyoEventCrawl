@@ -3,8 +3,9 @@ import './App.css'
 import Navbar from './components/Navbar'
 import EventsDashboard from './components/EventsDashboard'
 import SettingsManager from './components/SettingsManager'
+import ItemFormModal from './components/ItemFormModal'
 
-const API_BASE = import.meta.env.VITE_API_BASE || '/api'
+const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '')
 
 function App() {
   // Navigation Routing Tab
@@ -13,11 +14,13 @@ function App() {
   // DB States
   const [settings, setSettings] = useState([])
   const [events, setEvents] = useState([])
-  
+  const [posts, setPosts] = useState([])
+
   // Selected configuration state (null = new configuration)
   const [selectedSettingId, setSelectedSettingId] = useState(null)
 
   // Form Fields
+  const [contentType, setContentType] = useState('post') // 'post' | 'event'
   const [configName, setConfigName] = useState('Sự kiện Tokyo Mới')
   const [url, setUrl] = useState('https://events.example.com')
   const [itemSelector, setItemSelector] = useState('')
@@ -28,7 +31,11 @@ function App() {
   const [imageSelectorType, setImageSelectorType] = useState('css')
   const [descriptionSelector, setDescriptionSelector] = useState('')
   const [descriptionSelectorType, setDescriptionSelectorType] = useState('css')
-  
+  const [startDateSelector, setStartDateSelector] = useState('')
+  const [startDateSelectorType, setStartDateSelectorType] = useState('css')
+  const [endDateSelector, setEndDateSelector] = useState('')
+  const [endDateSelectorType, setEndDateSelectorType] = useState('css')
+
   // Crawler Advanced Options
   const [autoScroll, setAutoScroll] = useState(true)
   const [maxScrollHeight, setMaxScrollHeight] = useState(5000)
@@ -41,15 +48,14 @@ function App() {
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
   const [previewItem, setPreviewItem] = useState(null)
-  
+  const [previewContentType, setPreviewContentType] = useState('post')
+
+  // Modal state for creating/editing a Post or Event
+  const [modalState, setModalState] = useState(null) // { type: 'post' | 'event', item: object | null } | null
+  const [modalSaving, setModalSaving] = useState(false)
+
   // Filter Tag state
   const [activeFilter, setActiveFilter] = useState('unread')
-
-  // Fetch initial data
-  useEffect(() => {
-    fetchSettings()
-    fetchEvents()
-  }, [])
 
   const fetchSettings = async () => {
     try {
@@ -71,9 +77,48 @@ function App() {
     }
   }
 
+  const fetchPosts = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/posts`)
+      const data = await res.json()
+      if (res.ok) setPosts(data)
+    } catch (err) {
+      console.error('Error fetching posts:', err)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    const loadInitialData = async () => {
+      try {
+        const [settingsRes, eventsRes, postsRes] = await Promise.all([
+          fetch(`${API_BASE}/settings`),
+          fetch(`${API_BASE}/events`),
+          fetch(`${API_BASE}/posts`)
+        ])
+        const [settingsData, eventsData, postsData] = await Promise.all([
+          settingsRes.json(),
+          eventsRes.json(),
+          postsRes.json()
+        ])
+        if (!active) return
+        if (settingsRes.ok) setSettings(settingsData)
+        if (eventsRes.ok) setEvents(eventsData)
+        if (postsRes.ok) setPosts(postsData)
+      } catch (err) {
+        console.error('Error loading initial data:', err)
+      }
+    }
+    loadInitialData()
+    return () => {
+      active = false
+    }
+  }, [])
+
   // Load a saved setting into the form
   const handleSelectSetting = (setting) => {
     setSelectedSettingId(setting.id)
+    setContentType(setting.contentType === 'event' ? 'event' : 'post')
     setConfigName(setting.name || 'Cấu hình cào')
     setUrl(setting.url)
     setItemSelector(setting.itemSelector || '')
@@ -84,6 +129,10 @@ function App() {
     setImageSelectorType(setting.imageSelectorType || 'css')
     setDescriptionSelector(setting.descriptionSelector || '')
     setDescriptionSelectorType(setting.descriptionSelectorType || 'css')
+    setStartDateSelector(setting.startDateSelector || '')
+    setStartDateSelectorType(setting.startDateSelectorType || 'css')
+    setEndDateSelector(setting.endDateSelector || '')
+    setEndDateSelectorType(setting.endDateSelectorType || 'css')
     setAutoScroll(setting.autoScroll !== undefined ? setting.autoScroll : true)
     setMaxScrollHeight(setting.maxScrollHeight || 5000)
     setWaitAfterScroll(setting.waitAfterScroll || 2000)
@@ -96,7 +145,8 @@ function App() {
   // Clear form to create a new setting
   const handleNewSetting = () => {
     setSelectedSettingId(null)
-    setConfigName('Sự kiện Mới')
+    setContentType('post')
+    setConfigName('Cấu hình Mới')
     setUrl('https://')
     setItemSelector('')
     setItemSelectorType('css')
@@ -106,6 +156,10 @@ function App() {
     setImageSelectorType('css')
     setDescriptionSelector('')
     setDescriptionSelectorType('css')
+    setStartDateSelector('')
+    setStartDateSelectorType('css')
+    setEndDateSelector('')
+    setEndDateSelectorType('css')
     setAutoScroll(true)
     setMaxScrollHeight(5000)
     setWaitAfterScroll(2000)
@@ -127,6 +181,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          contentType,
           url,
           itemSelector,
           itemSelectorType,
@@ -136,8 +191,12 @@ function App() {
           imageSelectorType,
           descriptionSelector,
           descriptionSelectorType,
-          autoScroll: false, // Don't scroll in preview
-          waitAfterScroll: waitAfterScroll, // Wait for image load option is respected
+          startDateSelector,
+          startDateSelectorType,
+          endDateSelector,
+          endDateSelectorType,
+          autoScroll: false,
+          waitAfterScroll
         })
       })
 
@@ -146,6 +205,7 @@ function App() {
 
       if (data.items && data.items.length > 0) {
         setPreviewItem(data.items[0])
+        setPreviewContentType(data.contentType || contentType)
       } else {
         throw new Error('Không tìm thấy card nào với selector hiện tại. Hãy kiểm tra lại!')
       }
@@ -164,12 +224,12 @@ function App() {
     setSuccessMsg('')
 
     try {
-      // 1. Save Setting
       const saveRes = await fetch(`${API_BASE}/settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: selectedSettingId || undefined,
+          contentType,
           name: configName,
           url,
           itemSelector,
@@ -180,6 +240,10 @@ function App() {
           imageSelectorType,
           descriptionSelector,
           descriptionSelectorType,
+          startDateSelector,
+          startDateSelectorType,
+          endDateSelector,
+          endDateSelectorType,
           autoScroll,
           maxScrollHeight: Number(maxScrollHeight) || 5000,
           waitAfterScroll: Number(waitAfterScroll) || 2000,
@@ -193,8 +257,9 @@ function App() {
       setSelectedSettingId(savedConfig.id)
       await fetchSettings()
 
-      // 2. Perform Crawl
-      setSuccessMsg('Đã lưu cấu hình! Đang tiến hành crawl bài viết mới...')
+      setSuccessMsg(
+        `Đã lưu cấu hình (${contentType === 'event' ? 'Sự kiện' : 'Bài viết'})! Đang tiến hành crawl...`
+      )
       const crawlRes = await fetch(`${API_BASE}/settings/${savedConfig.id}/crawl`, {
         method: 'POST'
       })
@@ -202,8 +267,22 @@ function App() {
       const crawlData = await crawlRes.json()
       if (!crawlRes.ok) throw new Error(crawlData.error || 'Failed to execute crawler')
 
-      setSuccessMsg(`Crawl hoàn tất! Đã cập nhật danh sách bài viết từ database.`)
-      fetchEvents()
+      const extraNotes = []
+      if (crawlData.skippedDuplicates > 0) extraNotes.push(`bỏ qua ${crawlData.skippedDuplicates} trùng lặp`)
+      if (crawlData.skippedExpired > 0) extraNotes.push(`loại ${crawlData.skippedExpired} sự kiện hết hạn`)
+      const noteText = extraNotes.length > 0 ? ` (${extraNotes.join(', ')})` : ''
+
+      setSuccessMsg(
+        `Crawl hoàn tất! Đã thêm ${crawlData.savedCount ?? 0} ${
+          contentType === 'event' ? 'sự kiện' : 'bài viết'
+        } mới${noteText}.`
+      )
+
+      if (Array.isArray(crawlData.events)) setEvents(crawlData.events)
+      else fetchEvents()
+
+      if (Array.isArray(crawlData.posts)) setPosts(crawlData.posts)
+      else fetchPosts()
     } catch (err) {
       setError(err.message)
     } finally {
@@ -214,7 +293,12 @@ function App() {
   // Delete Setting
   const handleDeleteSetting = async (id, e) => {
     e.stopPropagation()
-    if (!window.confirm('Bạn có chắc muốn xóa cấu hình này? Toàn bộ các bài viết thuộc cấu hình này cũng sẽ bị xóa.')) return
+    if (
+      !window.confirm(
+        'Bạn có chắc muốn xóa cấu hình này? Toàn bộ bài viết / sự kiện thuộc cấu hình này cũng sẽ bị xóa.'
+      )
+    )
+      return
 
     try {
       const res = await fetch(`${API_BASE}/settings/${id}`, { method: 'DELETE' })
@@ -224,6 +308,7 @@ function App() {
         }
         fetchSettings()
         fetchEvents()
+        fetchPosts()
         setSuccessMsg('Xóa cấu hình thành công.')
       } else {
         const data = await res.json()
@@ -234,40 +319,93 @@ function App() {
     }
   }
 
-  // Update Event Tag Status
-  const handleToggleTag = async (eventItem, tag) => {
-    let newTags = [...(eventItem.statusTags || [])]
+  // Toggle Tag Status for either Post or Event
+  const handleToggleTag = async (type, item, tag) => {
+    let newTags = [...(item.statusTags || [])]
     if (newTags.includes(tag)) {
-      newTags = newTags.filter(t => t !== tag)
+      newTags = newTags.filter((t) => t !== tag)
     } else {
       newTags.push(tag)
     }
 
+    const endpoint = type === 'event' ? 'events' : 'posts'
     try {
-      const res = await fetch(`${API_BASE}/events/${eventItem.id}/tags`, {
+      const res = await fetch(`${API_BASE}/${endpoint}/${item.id}/tags`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ statusTags: newTags })
       })
       if (res.ok) {
-        // Optimistic UI update
-        setEvents(events.map(ev => ev.id === eventItem.id ? { ...ev, statusTags: newTags } : ev))
+        if (type === 'event') {
+          setEvents((prev) =>
+            prev.map((ev) => (ev.id === item.id ? { ...ev, statusTags: newTags } : ev))
+          )
+        } else {
+          setPosts((prev) =>
+            prev.map((p) => (p.id === item.id ? { ...p, statusTags: newTags } : p))
+          )
+        }
       }
     } catch (err) {
-      console.error('Failed to update event tag:', err)
+      console.error(`Failed to update ${type} tag:`, err)
     }
   }
 
-  // Delete Event Permanently
-  const handleDeleteEvent = async (id) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa bài viết này khỏi DB?')) return
+  // Delete Post or Event Permanently
+  const handleDeleteItem = async (type, id) => {
+    const label = type === 'event' ? 'sự kiện' : 'bài viết'
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa ${label} này khỏi DB?`)) return
+
+    const endpoint = type === 'event' ? 'events' : 'posts'
     try {
-      const res = await fetch(`${API_BASE}/events/${id}`, { method: 'DELETE' })
+      const res = await fetch(`${API_BASE}/${endpoint}/${id}`, { method: 'DELETE' })
       if (res.ok) {
-        setEvents(events.filter(ev => ev.id !== id))
+        if (type === 'event') {
+          setEvents((prev) => prev.filter((ev) => ev.id !== id))
+        } else {
+          setPosts((prev) => prev.filter((p) => p.id !== id))
+        }
       }
     } catch (err) {
-      console.error('Failed to delete event:', err)
+      console.error(`Failed to delete ${type}:`, err)
+    }
+  }
+
+  // Create or Edit Post / Event via Modal
+  const handleSaveItemModal = async (type, payload, existingId) => {
+    setModalSaving(true)
+    setError('')
+    setSuccessMsg('')
+
+    const endpoint = type === 'event' ? 'events' : 'posts'
+    const urlPath = existingId ? `${API_BASE}/${endpoint}/${existingId}` : `${API_BASE}/${endpoint}`
+    const method = existingId ? 'PUT' : 'POST'
+
+    try {
+      const res = await fetch(urlPath, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.error || 'Không thể lưu dữ liệu.')
+      }
+
+      if (type === 'event') {
+        await fetchEvents()
+      } else {
+        await fetchPosts()
+      }
+
+      setModalState(null)
+      setSuccessMsg(
+        existingId
+          ? `Đã cập nhật ${type === 'event' ? 'sự kiện' : 'bài viết'} thành công.`
+          : `Đã thêm ${type === 'event' ? 'sự kiện' : 'bài viết'} mới thành công.`
+      )
+    } finally {
+      setModalSaving(false)
     }
   }
 
@@ -294,21 +432,21 @@ function App() {
 
   return (
     <div className="app-shell">
-      {/* Top Navigation Router */}
       <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
-      
-      {/* Messages */}
+
       {error && <p className="error" style={{ marginBottom: '16px' }}>{error}</p>}
       {successMsg && <p className="success" style={{ marginBottom: '16px' }}>{successMsg}</p>}
 
-      {/* Routed Screens */}
       {activeTab === 'events' ? (
         <EventsDashboard
           events={events}
+          posts={posts}
           activeFilter={activeFilter}
           setActiveFilter={setActiveFilter}
           handleToggleTag={handleToggleTag}
-          handleDeleteEvent={handleDeleteEvent}
+          handleDeleteItem={handleDeleteItem}
+          onOpenCreateModal={(type) => setModalState({ type, item: null })}
+          onOpenEditModal={(type, item) => setModalState({ type, item })}
         />
       ) : (
         <SettingsManager
@@ -318,7 +456,9 @@ function App() {
           handleNewSetting={handleNewSetting}
           handleDeleteSetting={handleDeleteSetting}
           handleToggleSettingScheduler={handleToggleSettingScheduler}
-          
+
+          contentType={contentType}
+          setContentType={setContentType}
           configName={configName}
           setConfigName={setConfigName}
           url={url}
@@ -339,7 +479,15 @@ function App() {
           setDescriptionSelector={setDescriptionSelector}
           descriptionSelectorType={descriptionSelectorType}
           setDescriptionSelectorType={setDescriptionSelectorType}
-          
+          startDateSelector={startDateSelector}
+          setStartDateSelector={setStartDateSelector}
+          startDateSelectorType={startDateSelectorType}
+          setStartDateSelectorType={setStartDateSelectorType}
+          endDateSelector={endDateSelector}
+          setEndDateSelector={setEndDateSelector}
+          endDateSelectorType={endDateSelectorType}
+          setEndDateSelectorType={setEndDateSelectorType}
+
           autoScroll={autoScroll}
           setAutoScroll={setAutoScroll}
           maxScrollHeight={maxScrollHeight}
@@ -348,12 +496,23 @@ function App() {
           setWaitAfterScroll={setWaitAfterScroll}
           autoCrawlEnabled={autoCrawlEnabled}
           setAutoCrawlEnabled={setAutoCrawlEnabled}
-          
+
           handlePreview={handlePreview}
           handleSaveAndCrawl={handleSaveAndCrawl}
           previewLoading={previewLoading}
           loading={loading}
           previewItem={previewItem}
+          previewContentType={previewContentType}
+        />
+      )}
+
+      {modalState && (
+        <ItemFormModal
+          key={`${modalState.type}-${modalState.item?.id || 'new'}`}
+          modalState={modalState}
+          onClose={() => setModalState(null)}
+          onSave={handleSaveItemModal}
+          saving={modalSaving}
         />
       )}
     </div>
