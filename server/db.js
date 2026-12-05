@@ -199,6 +199,53 @@ class RealtimeCollection {
     await this.ref.update(multiDelete);
     return keys.length;
   }
+
+  async bulkUpdateTags(ids = [], action = '') {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return { updatedCount: 0, updatedTagsById: {} };
+    }
+
+    const idSet = new Set(ids.map((id) => String(id)).filter(Boolean));
+    const docs = await this._getAllDocs();
+    const nowIso = new Date().toISOString();
+    const multiUpdate = {};
+    const updatedTagsById = {};
+    let updatedCount = 0;
+
+    for (const doc of docs) {
+      if (!idSet.has(String(doc.id))) continue;
+      let tags = Array.isArray(doc.statusTags) ? [...doc.statusTags] : [];
+
+      switch (action) {
+        case 'mark_read':
+          if (!tags.includes('read')) tags.push('read');
+          tags = tags.filter((t) => t !== 'ignored');
+          break;
+        case 'mark_unread':
+          tags = tags.filter((t) => t !== 'read' && t !== 'ignored');
+          break;
+        case 'mark_ignored':
+          if (!tags.includes('ignored')) tags.push('ignored');
+          break;
+        case 'unmark_ignored':
+          tags = tags.filter((t) => t !== 'ignored');
+          break;
+        default:
+          throw new Error(`Unsupported bulk tag action: ${action}`);
+      }
+
+      multiUpdate[`${doc.id}/statusTags`] = tags;
+      multiUpdate[`${doc.id}/updatedAt`] = nowIso;
+      updatedTagsById[doc.id] = tags;
+      updatedCount++;
+    }
+
+    if (updatedCount > 0) {
+      await this.ref.update(multiUpdate);
+    }
+
+    return { updatedCount, updatedTagsById };
+  }
 }
 
 export const db = {

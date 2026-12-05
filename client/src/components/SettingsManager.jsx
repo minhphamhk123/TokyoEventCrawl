@@ -45,13 +45,14 @@ function SettingsManager({
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const isEvent = contentType === 'event'
+  const selectedSetting = settings.find((s) => s.id === selectedSettingId) || null
 
   return (
     <div className="settings-manager">
       {/* Sidebar list */}
       <div className="settings-list-container panel">
         <div className="sidebar-header">
-          <h3>Cấu hình đã lưu</h3>
+          <h3>Cấu hình đã lưu ({settings.length})</h3>
           <button type="button" className="btn-new-setting" onClick={handleNewSetting}>
             + Thêm mới
           </button>
@@ -119,7 +120,21 @@ function SettingsManager({
       {/* Editor container */}
       <div className="editor-container">
         <form className="config-form panel" onSubmit={handleSaveAndCrawl}>
-          <h3>{selectedSettingId ? 'Chỉnh sửa Cấu hình' : 'Tạo Cấu hình Mới'}</h3>
+          <div className="form-header-row">
+            <div className="form-header-top">
+              <h3>{selectedSettingId ? 'Chỉnh sửa Cấu hình' : 'Tạo Cấu hình Mới'}</h3>
+              {selectedSettingId && (
+                <button type="button" className="btn-new-setting" onClick={handleNewSetting}>
+                  + Tạo mới
+                </button>
+              )}
+            </div>
+            {selectedSetting && (
+              <span className="edit-mode-hint">
+                Đang chỉnh sửa: <b>{selectedSetting.name}</b> — bấm <b>Lưu thành bản mới</b> bên dưới nếu muốn thêm record mới vào DB thay vì ghi đè.
+              </span>
+            )}
+          </div>
 
           {/* Content type selector: Post vs Event */}
           <div className="content-type-group">
@@ -395,7 +410,7 @@ function SettingsManager({
             </div>
           )}
 
-          <div className="form-buttons">
+          <div className={`form-buttons ${selectedSettingId ? 'form-buttons-three' : ''}`}>
             <button
               type="button"
               className="btn-preview"
@@ -406,8 +421,24 @@ function SettingsManager({
             </button>
 
             <button type="submit" className="btn-save-crawl" disabled={loading || previewLoading}>
-              {loading ? 'Đang crawl & lưu...' : 'Lưu & Crawl'}
+              {loading
+                ? 'Đang crawl & lưu...'
+                : selectedSettingId
+                  ? 'Cập nhật & Crawl'
+                  : 'Tạo mới & Crawl'}
             </button>
+
+            {selectedSettingId && (
+              <button
+                type="button"
+                className="btn-save-as-new"
+                onClick={(e) => handleSaveAndCrawl(e, { forceCreateNew: true })}
+                disabled={loading || previewLoading}
+                title="Lưu form hiện tại thành 1 cấu hình mới trong DB (không ghi đè bản đang chọn)"
+              >
+                + Lưu thành bản mới
+              </button>
+            )}
           </div>
         </form>
 

@@ -53,6 +53,7 @@ function App() {
   // Modal state for creating/editing a Post or Event
   const [modalState, setModalState] = useState(null) // { type: 'post' | 'event', item: object | null } | null
   const [modalSaving, setModalSaving] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   // Filter Tag state
   const [activeFilter, setActiveFilter] = useState('unread')
@@ -226,19 +227,21 @@ function App() {
     }
   }
 
-  // Save config AND perform full crawl
-  const handleSaveAndCrawl = async (e) => {
-    e.preventDefault()
+  // Save config AND perform full crawl (forceCreateNew = true always inserts a new DB record)
+  const handleSaveAndCrawl = async (e, { forceCreateNew = false } = {}) => {
+    if (e?.preventDefault) e.preventDefault()
     setLoading(true)
     setError('')
     setSuccessMsg('')
+
+    const targetId = forceCreateNew ? undefined : selectedSettingId || undefined
 
     try {
       const saveRes = await fetch(`${API_BASE}/settings`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: selectedSettingId || undefined,
+          id: targetId,
           contentType,
           name: configName,
           url,
@@ -268,7 +271,9 @@ function App() {
       await fetchSettings()
 
       setSuccessMsg(
-        `Đã lưu cấu hình (${contentType === 'event' ? 'Sự kiện' : 'Bài viết'})! Đang tiến hành crawl...`
+        `${targetId ? 'Đã cập nhật' : 'Đã tạo mới'} cấu hình (${
+          contentType === 'event' ? 'Sự kiện' : 'Bài viết'
+        })! Đang tiến hành crawl...`
       )
       const crawlRes = await fetch(`${API_BASE}/settings/${savedConfig.id}/crawl`, {
         method: 'POST'
@@ -381,6 +386,92 @@ function App() {
     }
   }
 
+  // Bulk update tags for Posts or Events
+  const handleBulkTags = async (type, ids, action) => {
+    if (!ids || ids.length === 0) return false
+    setBulkBusy(true)
+    setError('')
+    setSuccessMsg('')
+    const endpoint = type === 'event' ? 'events' : 'posts'
+    const label = type === 'event' ? 'sự kiện' : 'bài viết'
+    const actionLabels = {
+      mark_read: 'đánh dấu đã xem',
+      mark_unread: 'đánh dấu chưa xem',
+      mark_ignored: 'đánh dấu không quan tâm',
+      unmark_ignored: 'bỏ ẩn'
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/${endpoint}/bulk-tags`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, action })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Không thể cập nhật hàng loạt.')
+
+      const updatedMap = data.updatedTagsById || {}
+      if (type === 'event') {
+        setEvents((prev) =>
+          prev.map((ev) => (updatedMap[ev.id] ? { ...ev, statusTags: updatedMap[ev.id] } : ev))
+        )
+      } else {
+        setPosts((prev) =>
+          prev.map((p) => (updatedMap[p.id] ? { ...p, statusTags: updatedMap[p.id] } : p))
+        )
+      }
+
+      setSuccessMsg(
+        `Đã ${actionLabels[action] || 'cập nhật'} ${data.updatedCount ?? ids.length} ${label}.`
+      )
+      return true
+    } catch (err) {
+      setError(err.message)
+      return false
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  // Bulk delete Posts or Events
+  const handleBulkDelete = async (type, ids) => {
+    if (!ids || ids.length === 0) return false
+    const label = type === 'event' ? 'sự kiện' : 'bài viết'
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa ${ids.length} ${label} đã chọn khỏi DB?`)) {
+      return false
+    }
+
+    setBulkBusy(true)
+    setError('')
+    setSuccessMsg('')
+    const endpoint = type === 'event' ? 'events' : 'posts'
+
+    try {
+      const res = await fetch(`${API_BASE}/${endpoint}/bulk-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Không thể xóa hàng loạt.')
+
+      const deletedSet = new Set(ids)
+      if (type === 'event') {
+        setEvents((prev) => prev.filter((ev) => !deletedSet.has(ev.id)))
+      } else {
+        setPosts((prev) => prev.filter((p) => !deletedSet.has(p.id)))
+      }
+
+      setSuccessMsg(`Đã xóa ${data.deletedCount ?? ids.length} ${label} khỏi database.`)
+      return true
+    } catch (err) {
+      setError(err.message)
+      return false
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   // Create or Edit Post / Event via Modal
   const handleSaveItemModal = async (type, payload, existingId) => {
     setModalSaving(true)
@@ -455,6 +546,9 @@ function App() {
           setActiveFilter={setActiveFilter}
           handleToggleTag={handleToggleTag}
           handleDeleteItem={handleDeleteItem}
+          handleBulkTags={handleBulkTags}
+          handleBulkDelete={handleBulkDelete}
+          bulkBusy={bulkBusy}
           onOpenCreateModal={(type) => setModalState({ type, item: null })}
           onOpenEditModal={(type, item) => setModalState({ type, item })}
         />

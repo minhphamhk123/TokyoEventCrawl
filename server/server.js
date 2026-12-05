@@ -232,6 +232,36 @@ app.delete('/api/posts/:id', async (req, res) => {
   }
 });
 
+app.post('/api/posts/bulk-tags', async (req, res) => {
+  try {
+    const { ids, action } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids must be a non-empty array.' });
+    }
+    const validActions = ['mark_read', 'mark_unread', 'mark_ignored', 'unmark_ignored'];
+    if (!validActions.includes(action)) {
+      return res.status(400).json({ error: 'Invalid bulk tag action.' });
+    }
+    const result = await db.posts.bulkUpdateTags(ids, action);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/posts/bulk-delete', async (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids must be a non-empty array.' });
+    }
+    const deletedCount = await db.posts.deleteByIds(ids);
+    res.json({ success: true, deletedCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ======================== Events CRUD ========================
 app.get('/api/events', async (_req, res) => {
   try {
@@ -364,6 +394,36 @@ app.delete('/api/events/:id', async (req, res) => {
     const { id } = req.params;
     await db.events.delete({ id });
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/bulk-tags', async (req, res) => {
+  try {
+    const { ids, action } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids must be a non-empty array.' });
+    }
+    const validActions = ['mark_read', 'mark_unread', 'mark_ignored', 'unmark_ignored'];
+    if (!validActions.includes(action)) {
+      return res.status(400).json({ error: 'Invalid bulk tag action.' });
+    }
+    const result = await db.events.bulkUpdateTags(ids, action);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/events/bulk-delete', async (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'ids must be a non-empty array.' });
+    }
+    const deletedCount = await db.events.deleteByIds(ids);
+    res.json({ success: true, deletedCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

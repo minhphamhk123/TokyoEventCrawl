@@ -124,7 +124,7 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 250px;
+  max-height: 620px;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -133,8 +133,23 @@ h1 {
   width: 6px;
 }
 .settings-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(148, 163, 184, 0.3);
   border-radius: 99px;
+}
+
+.form-header-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.edit-mode-hint {
+  font-size: 0.78rem;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  padding: 6px 10px;
+  border-radius: 8px;
 }
 
 .empty-sidebar {
@@ -1244,7 +1259,7 @@ button:disabled {
   }
 
   .settings-list {
-    max-height: 260px;
+    max-height: 380px;
   }
 }
 
@@ -1535,5 +1550,487 @@ button:disabled {
   .btn-add-item {
     width: 100%;
     text-align: center;
+  }
+}
+
+
+/* ==================== Bulk Selection & Highlight Today Zones ==================== */
+.section-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-select-all {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-select-all:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.btn-select-all.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+/* Bulk Action Bar */
+.bulk-action-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: fadeIn 0.2s ease-out;
+}
+
+.bulk-action-bar.tone-event {
+  border-color: rgba(168, 85, 247, 0.45);
+}
+
+.bulk-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bulk-count-pill {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(90deg, #38bdf8, #6366f1);
+  padding: 4px 10px;
+  border-radius: 99px;
+}
+
+.bulk-link-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.bulk-link-btn:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.bulk-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bulk-btn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.bulk-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.bulk-btn-read {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.bulk-btn-read:hover:not(:disabled) {
+  background: #38bdf8;
+  color: #0f172a;
+}
+
+.bulk-btn-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.bulk-btn-danger:hover:not(:disabled) {
+  background: #ef4444;
+  color: #fff;
+}
+
+/* Custom Card Checkbox */
+.card-select-check {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.card-select-check input {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.card-select-check .checkmark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 2px solid rgba(148, 163, 184, 0.55);
+  background: rgba(6, 9, 19, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.card-select-check:hover .checkmark {
+  border-color: #38bdf8;
+}
+
+.card-select-check input:checked + .checkmark {
+  background: #38bdf8;
+  border-color: #38bdf8;
+}
+
+.card-select-check input:checked + .checkmark::after {
+  content: '✓';
+  color: #0f172a;
+  font-size: 0.78rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.event-check {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.post-media-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.post-check {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+}
+
+.post-new-ribbon {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgba(245, 158, 11, 0.92);
+  color: #0f172a;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.card-selected {
+  outline: 2px solid #38bdf8 !important;
+  outline-offset: -1px;
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.15), 0 10px 26px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* ==================== Highlight Zones (Red Today Events & Yellow Today Posts) ==================== */
+.highlight-zone {
+  padding: 16px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.highlight-zone-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.highlight-zone-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.highlight-zone-title h4 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+}
+
+.zone-sub-note {
+  font-size: 0.76rem;
+  opacity: 0.85;
+}
+
+.pulse-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* RED ZONE: Events happening today */
+.today-events-zone {
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.14), rgba(153, 27, 27, 0.08));
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  box-shadow: 0 8px 28px rgba(239, 68, 68, 0.12);
+}
+
+.today-events-zone .highlight-zone-title h4 {
+  color: #fecaca;
+}
+
+.today-events-zone .zone-sub-note {
+  color: #fca5a5;
+}
+
+.pulse-dot-red {
+  background: #ef4444;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  animation: pulseRed 1.8s infinite;
+}
+
+@keyframes pulseRed {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75); }
+  70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+.event-today-card {
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  background: rgba(30, 14, 22, 0.65) !important;
+}
+
+.event-today-card:hover {
+  border-color: rgba(248, 113, 113, 0.8) !important;
+}
+
+.date-pill-today {
+  background: rgba(239, 68, 68, 0.25) !important;
+  border-color: rgba(248, 113, 113, 0.55) !important;
+  color: #fee2e2 !important;
+}
+
+.event-countdown-pill.tone-today {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+
+.btn-zone-select {
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.zone-select-red {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.zone-select-red:hover {
+  background: rgba(239, 68, 68, 0.32);
+}
+
+/* YELLOW/AMBER ZONE: Posts crawled today */
+.today-posts-zone {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(161, 98, 7, 0.08));
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  box-shadow: 0 8px 28px rgba(245, 158, 11, 0.1);
+}
+
+.today-posts-zone .highlight-zone-title h4 {
+  color: #fef08a;
+}
+
+.today-posts-zone .zone-sub-note {
+  color: #fde047;
+}
+
+.pulse-dot-yellow {
+  background: #facc15;
+  box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.7);
+  animation: pulseYellow 1.8s infinite;
+}
+
+@keyframes pulseYellow {
+  0% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.75); }
+  70% { box-shadow: 0 0 0 8px rgba(250, 204, 21, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+}
+
+.post-today-card {
+  border-color: rgba(250, 204, 21, 0.42) !important;
+  background: rgba(30, 25, 15, 0.6) !important;
+}
+
+.post-today-card:hover {
+  border-color: rgba(250, 204, 21, 0.75) !important;
+}
+
+.badge-new-today {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+
+.zone-select-yellow {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+}
+
+.zone-select-yellow:hover {
+  background: rgba(245, 158, 11, 0.32);
+}
+
+.subsection-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.subsection-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #94a3b8;
+  padding-left: 2px;
+}
+
+@media (max-width: 600px) {
+  .highlight-zone {
+    padding: 12px;
+    border-radius: 14px;
+    gap: 10px;
+  }
+
+  .bulk-action-bar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .bulk-buttons {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .bulk-btn {
+    min-height: 38px;
+    text-align: center;
+    padding: 8px 6px;
+  }
+
+  .section-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .btn-select-all,
+  .section-header-actions .btn-add-item {
+    flex: 1;
+    min-height: 38px;
+    text-align: center;
+  }
+
+  .card-select-check {
+    width: 26px;
+    height: 26px;
+  }
+
+  .card-select-check .checkmark {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+
+/* Explicit Create vs Update controls in Settings Form */
+.form-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-buttons-three {
+  grid-template-columns: 1fr 1.2fr;
+}
+
+.btn-save-as-new {
+  grid-column: 1 / -1;
+  padding: 11px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-save-as-new:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.28);
+  color: #fff;
+}
+
+@media (max-width: 600px) {
+  .form-buttons-three {
+    grid-template-columns: 1fr;
+  }
+  .btn-save-as-new {
+    min-height: 44px;
   }
 }
