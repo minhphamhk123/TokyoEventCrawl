@@ -131,7 +131,35 @@ function extractEventDates(item, resolvedStartDateSelector, resolvedEndDateSelec
   };
 }
 
-export async function runCrawlForSetting(setting, isPreview = false) {
+const BLOCKED_RESOURCE_TYPES = new Set(['image', 'media', 'font']);
+const BLOCKED_TRACKER_PATTERNS = [
+  'googletagmanager.com',
+  'google-analytics.com',
+  'doubleclick.net',
+  'googlesyndication.com',
+  'facebook.net',
+  'hotjar.com',
+  'clarity.ms'
+];
+
+async function forceCloseBrowser(browser) {
+  if (!browser) return;
+  try {
+    await Promise.race([
+      browser.close(),
+      new Promise((resolve) => setTimeout(resolve, 4000))
+    ]);
+  } catch {}
+  try {
+    const proc = browser.process?.();
+    if (proc && !proc.killed) {
+      proc.kill('SIGKILL');
+    }
+  } catch {}
+}
+
+export async function runCrawlForSetting(setting, isPreview = false, options = {}) {
+  const { signal } = options;
   const {
     url,
     contentType: rawContentType,
@@ -168,8 +196,20 @@ export async function runCrawlForSetting(setting, isPreview = false) {
   console.log(`\n=================== [Puppeteer Crawl] ===================`);
   console.log(`URL: ${url} (Type: ${contentType}, Preview: ${isPreview})`);
 
+  const blockHeavyResources = process.env.CRAWL_BLOCK_RESOURCES !== 'false';
   let html = '';
   let browser;
+  const onAbort = () => {
+    console.warn(`[Crawl Abort] Force-closing Chromium for: ${url}`);
+    forceCloseBrowser(browser);
+  };
+  if (signal) {
+    if (signal.aborted) {
+      throw new Error('Crawl aborted before launch.');
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+
   try {
     browser = await puppeteer.launch({
       headless: true,
@@ -180,6 +220,8 @@ export async function runCrawlForSetting(setting, isPreview = false) {
         '--disable-gpu',
         '--disable-software-rasterizer',
         '--disable-dev-shm-usage',
+        '--disable-extensions',
+        '--disable-background-networking',
         '--no-first-run',
         '--no-zygote',
         '--single-process'
@@ -191,6 +233,22 @@ export async function runCrawlForSetting(setting, isPreview = false) {
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     );
+
+    if (blockHeavyResources) {
+      await page.setRequestInterception(true);
+      page.on('request', (req) => {
+        const resType = req.resourceType();
+        const reqUrl = req.url().toLowerCase();
+        if (
+          BLOCKED_RESOURCE_TYPES.has(resType) ||
+          BLOCKED_TRACKER_PATTERNS.some((pattern) => reqUrl.includes(pattern))
+        ) {
+          req.abort().catch(() => {});
+        } else {
+          req.continue().catch(() => {});
+        }
+      });
+    }
 
     console.log(`[Crawl Log] Navigating to: ${url}`);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
@@ -227,9 +285,10 @@ export async function runCrawlForSetting(setting, isPreview = false) {
     console.error(`[Crawl Puppeteer Core Error] ${err.message}`);
     throw err;
   } finally {
-    if (browser) {
-      await browser.close();
+    if (signal) {
+      signal.removeEventListener('abort', onAbort);
     }
+    await forceCloseBrowser(browser);
   }
 
   const $ = cheerio.load(html);

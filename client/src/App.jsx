@@ -54,6 +54,8 @@ function App() {
   const [modalState, setModalState] = useState(null) // { type: 'post' | 'event', item: object | null } | null
   const [modalSaving, setModalSaving] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [queueStatus, setQueueStatus] = useState(null)
+  const [syncingNext, setSyncingNext] = useState(false)
 
   // Filter Tag state
   const [activeFilter, setActiveFilter] = useState('unread')
@@ -125,6 +127,73 @@ function App() {
       active = false
     }
   }, [])
+
+  const fetchQueueStatus = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/queue/status`)
+      if (res.ok) {
+        const data = await res.json()
+        setQueueStatus(data)
+      }
+    } catch {
+      // Ignore transient network errors during background polling
+    }
+  }
+
+  const isQueueActive = Boolean(queueStatus?.running || (queueStatus?.pendingCount || 0) > 0)
+
+  useEffect(() => {
+    let active = true
+    const shouldPoll = activeTab === 'settings' || loading || previewLoading || isQueueActive || syncingNext
+    if (!shouldPoll) return undefined
+
+    const poll = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/queue/status`)
+        if (res.ok && active) {
+          const data = await res.json()
+          setQueueStatus(data)
+        }
+      } catch {
+        // Ignore transient polling errors
+      }
+    }
+
+    poll()
+    const timer = setInterval(poll, 3500)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [activeTab, loading, previewLoading, isQueueActive, syncingNext])
+
+  const handleSyncNextSetting = async () => {
+    setSyncingNext(true)
+    setError('')
+    setSuccessMsg('')
+    try {
+      const res = await fetch(`${API_BASE}/scheduler/next`, { method: 'POST' })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Không thể chạy sync tiếp theo.')
+
+      if (data.queue) setQueueStatus(data.queue)
+      if (!data.processed) {
+        setSuccessMsg('Tất cả cấu hình bật auto-crawl hôm nay đều đã được đồng bộ xong!')
+      } else if (data.processed.status === 'success') {
+        setSuccessMsg(
+          `Đã sync tuần tự "${data.processed.name}": thêm ${data.processed.savedCount ?? 0} mục mới (còn ${data.remaining} nguồn chờ hôm nay).`
+        )
+        await Promise.all([fetchSettings(), fetchEvents(), fetchPosts()])
+      } else {
+        setError(`Sync "${data.processed.name}" lỗi: ${data.processed.error}`)
+      }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSyncingNext(false)
+      fetchQueueStatus()
+    }
+  }
 
   // Load a saved setting into the form
   const handleSelectSetting = (setting) => {
@@ -535,6 +604,19 @@ function App() {
     <div className="app-shell">
       <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
 
+      {isQueueActive && (
+        <div className="queue-live-banner">
+          <span className="queue-spinner" />
+          <span className="queue-live-text">
+            <b>Hàng đợi tuần tự (1 Chromium):</b>{' '}
+            {queueStatus?.running
+              ? `Đang cào "${queueStatus.running.name}"`
+              : 'Đang chuẩn bị job tiếp theo'}
+            {queueStatus?.pendingCount > 0 ? ` · ${queueStatus.pendingCount} nguồn đang chờ` : ''}
+          </span>
+        </div>
+      )}
+
       {error && <p className="error" style={{ marginBottom: '16px' }}>{error}</p>}
       {successMsg && <p className="success" style={{ marginBottom: '16px' }}>{successMsg}</p>}
 
@@ -607,6 +689,9 @@ function App() {
           loading={loading}
           previewItem={previewItem}
           previewContentType={previewContentType}
+          queueStatus={queueStatus}
+          handleSyncNextSetting={handleSyncNextSetting}
+          syncingNext={syncingNext}
         />
       )}
 

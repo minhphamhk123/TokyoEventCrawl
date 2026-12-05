@@ -2,10 +2,13 @@ import express from 'express';
 import cors from 'cors';
 import { db } from './db.js';
 import { runCrawlForSetting } from './crawler.js';
+import { crawlQueue } from './queue.js';
 import {
   startScheduler,
   runStartupCheck,
   runAllActiveCrawls,
+  runNextActiveCrawl,
+  enqueueSettingCrawl,
   cleanupExpiredEvents,
   migrateLegacyPostsFromEvents
 } from './scheduler.js';
@@ -21,7 +24,19 @@ app.use(cors());
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, version: '2.0-posts-events' });
+  const q = crawlQueue.getStatus();
+  res.json({
+    ok: true,
+    version: '2.1-crawl-queue',
+    queue: {
+      running: Boolean(q.running),
+      pendingCount: q.pendingCount
+    }
+  });
+});
+
+app.get('/api/queue/status', (_req, res) => {
+  res.json(crawlQueue.getStatus());
 });
 
 app.post('/api/admin/migrate-split', async (_req, res) => {
@@ -95,7 +110,17 @@ app.post('/api/crawl/preview', async (req, res) => {
     if (!config.url) {
       return res.status(400).json({ error: 'URL is required for preview.' });
     }
-    const result = await runCrawlForSetting(config, true);
+    // High priority so interactive preview runs ahead of queued background crawls
+    const result = await crawlQueue.enqueue(
+      ({ signal }) => runCrawlForSetting(config, true, { signal }),
+      {
+        type: 'preview',
+        name: config.name || config.url,
+        priority: 'high',
+        timeoutMs: 45_000,
+        cooldownMs: 0
+      }
+    );
     res.json({ items: result.items, contentType: result.contentType });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -110,16 +135,19 @@ app.post('/api/settings/:id/crawl', async (req, res) => {
       return res.status(404).json({ error: 'Setting configuration not found.' });
     }
 
-    const crawlResult = await runCrawlForSetting(setting, false);
+    const crawlResult = await enqueueSettingCrawl(setting, 'manual');
     const [{ remainingEvents }, allPosts] = await Promise.all([
       cleanupExpiredEvents(),
       db.posts.find()
     ]);
 
+    allPosts.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
     res.json({
       ...crawlResult,
       posts: allPosts,
-      events: sortEventsByDate(remainingEvents)
+      events: sortEventsByDate(remainingEvents),
+      queue: crawlQueue.getStatus()
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -430,15 +458,31 @@ app.post('/api/events/bulk-delete', async (req, res) => {
 });
 
 // ======================== Scheduler Trigger ========================
-app.post('/api/scheduler/trigger', async (req, res) => {
+// Recommended for Cloud Scheduler: syncs ONLY 1 due setting per request (no timeout / no OOM)
+app.post('/api/scheduler/next', async (req, res) => {
   try {
     const force = req.query.force === 'true' || req.body?.force === true;
-    const { expiredDeleted, results } = await runAllActiveCrawls(force);
+    const result = await runNextActiveCrawl(force);
     res.json({
       success: true,
       timestamp: new Date().toISOString(),
-      expiredDeleted,
-      results
+      ...result
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Enqueues all due active settings sequentially (supports ?mode=async for immediate 202 response)
+app.post('/api/scheduler/trigger', async (req, res) => {
+  try {
+    const force = req.query.force === 'true' || req.body?.force === true;
+    const asyncMode = req.query.mode === 'async' || req.body?.async === true;
+    const outcome = await runAllActiveCrawls(force, { asyncMode });
+    res.status(asyncMode ? 202 : 200).json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      ...outcome
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -454,7 +498,8 @@ const server = app.listen(port, '0.0.0.0', () => {
 
 // Graceful shutdown for Cloud Run SIGTERM
 process.on('SIGTERM', () => {
-  console.log('SIGTERM received: Closing HTTP server gracefully...');
+  console.log('SIGTERM received: Clearing pending crawl queue and closing HTTP server...');
+  crawlQueue.clearPending('Server received SIGTERM');
   server.close(() => {
     console.log('HTTP server closed.');
     process.exit(0);

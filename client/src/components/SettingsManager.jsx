@@ -41,7 +41,10 @@ function SettingsManager({
   previewLoading,
   loading,
   previewItem,
-  previewContentType
+  previewContentType,
+  queueStatus,
+  handleSyncNextSetting,
+  syncingNext
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const isEvent = contentType === 'event'
@@ -114,6 +117,32 @@ function SettingsManager({
               )
             })
           )}
+        </div>
+        <div className="queue-sidebar-box">
+          <div className="queue-sidebar-top">
+            <span className="queue-sidebar-title">🚦 Hàng đợi tuần tự</span>
+            <span
+              className={`queue-state-pill ${queueStatus?.running ? 'is-running' : 'is-idle'}`}
+            >
+              {queueStatus?.running
+                ? `Đang chạy · ${queueStatus.pendingCount} chờ`
+                : 'Đang rảnh'}
+            </span>
+          </div>
+          {queueStatus?.running && (
+            <p className="queue-current-job">
+              Đang xử lý: <b>{queueStatus.running.name}</b>
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn-sync-next"
+            onClick={handleSyncNextSetting}
+            disabled={syncingNext || loading}
+            title="Chỉ sync tuần tự đúng 1 nguồn chưa cào hôm nay (tránh quá tải server)"
+          >
+            {syncingNext ? 'Đang sync 1 nguồn...' : '▶️ Sync 1 nguồn tiếp theo'}
+          </button>
         </div>
       </div>
 
