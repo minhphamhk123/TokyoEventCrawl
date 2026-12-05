@@ -1,6 +1,74 @@
 import { db } from './db.js';
 import { runCrawlForSetting } from './crawler.js';
-import { getTodayDateString, isEventExpired } from './utils.js';
+import {
+  getTodayDateString,
+  isDuplicateItem,
+  isEventExpired,
+  isValidIsoDate
+} from './utils.js';
+
+export async function migrateLegacyPostsFromEvents() {
+  const [settings, posts, events] = await Promise.all([
+    db.settings.find(),
+    db.posts.find(),
+    db.events.find()
+  ]);
+
+  const settingTypeMap = new Map();
+  for (const s of settings) {
+    const normalizedType = s.contentType === 'event' ? 'event' : 'post';
+    settingTypeMap.set(s.id, normalizedType);
+    if (!s.contentType) {
+      await db.settings.update({ id: s.id }, { contentType: 'post' });
+    }
+  }
+
+  const seenPosts = [...posts];
+  const eventIdsToRemove = [];
+  let movedCount = 0;
+  let dedupedCount = 0;
+
+  for (const ev of events) {
+    // Only move items without a valid endDate that belong to a post setting (or legacy items with description)
+    const settingType = settingTypeMap.get(ev.settingId);
+    const isLegacyPost =
+      !isValidIsoDate(ev.endDate) &&
+      (settingType === 'post' || (settingType !== 'event' && Boolean(ev.description)));
+
+    if (!isLegacyPost) continue;
+
+    if (isDuplicateItem(ev, seenPosts)) {
+      dedupedCount++;
+      eventIdsToRemove.push(ev.id);
+      continue;
+    }
+
+    const postDoc = {
+      id: ev.id,
+      settingId: ev.settingId || 'legacy',
+      title: ev.title || 'Untitled post',
+      description: ev.description || 'No description available.',
+      image: ev.image || '',
+      href: ev.href || '',
+      statusTags: Array.isArray(ev.statusTags) ? ev.statusTags : [],
+      createdAt: ev.createdAt || new Date().toISOString()
+    };
+
+    const inserted = await db.posts.insert(postDoc);
+    seenPosts.push(inserted);
+    eventIdsToRemove.push(ev.id);
+    movedCount++;
+  }
+
+  if (eventIdsToRemove.length > 0) {
+    await db.events.deleteByIds(eventIdsToRemove);
+    console.log(
+      `[Migrate] Moved ${movedCount} post(s) from /events -> /posts (removed ${dedupedCount} duplicate(s)).`
+    );
+  }
+
+  return { movedCount, dedupedCount, removedFromEvents: eventIdsToRemove.length };
+}
 
 export async function cleanupExpiredEvents() {
   const today = getTodayDateString();
@@ -89,6 +157,7 @@ export function startScheduler() {
 export async function runStartupCheck() {
   console.log('[Scheduler] Running startup check for scheduled auto-crawls...');
   try {
+    await migrateLegacyPostsFromEvents();
     await cleanupExpiredEvents();
 
     const now = new Date();

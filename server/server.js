@@ -6,7 +6,8 @@ import {
   startScheduler,
   runStartupCheck,
   runAllActiveCrawls,
-  cleanupExpiredEvents
+  cleanupExpiredEvents,
+  migrateLegacyPostsFromEvents
 } from './scheduler.js';
 import {
   isDuplicateItem,
@@ -20,7 +21,16 @@ app.use(cors());
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, version: '2.0-posts-events' });
+});
+
+app.post('/api/admin/migrate-split', async (_req, res) => {
+  try {
+    const result = await migrateLegacyPostsFromEvents();
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ======================== Settings CRUD ========================

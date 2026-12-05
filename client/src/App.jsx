@@ -96,15 +96,25 @@ function App() {
           fetch(`${API_BASE}/events`),
           fetch(`${API_BASE}/posts`)
         ])
-        const [settingsData, eventsData, postsData] = await Promise.all([
-          settingsRes.json(),
-          eventsRes.json(),
-          postsRes.json()
-        ])
+
         if (!active) return
-        if (settingsRes.ok) setSettings(settingsData)
-        if (eventsRes.ok) setEvents(eventsData)
-        if (postsRes.ok) setPosts(postsData)
+
+        if (settingsRes.ok) {
+          const settingsData = await settingsRes.json()
+          if (active) setSettings(settingsData)
+        }
+        if (eventsRes.ok) {
+          const eventsData = await eventsRes.json()
+          if (active) setEvents(eventsData)
+        }
+        if (postsRes.ok) {
+          const postsData = await postsRes.json()
+          if (active) setPosts(postsData)
+        } else if (postsRes.status === 404) {
+          setError(
+            'Backend chưa có endpoint /api/posts (đang chạy phiên bản cũ). Hãy redeploy server Cloud Run lên bản code mới nhất!'
+          )
+        }
       } catch (err) {
         console.error('Error loading initial data:', err)
       }
